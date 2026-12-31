@@ -168,7 +168,21 @@ const Snd={
   shot(b,v,rate,at){const a=this.ac;if(!b||!a)return;const s=a.createBufferSource(),g=a.createGain();s.buffer=b;s.playbackRate.value=rate;g.gain.value=v;s.connect(g);g.connect(this.ev);s.start(a.currentTime+at)},
   // tepuk tangan dan sorak anak-anak ("Horeee!" berlapis)
   async crowd(){this.sfx('clap',.8);this.sfx('sorak',.75,1,.15)},
+  ios:/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1,
+  // iPhone lama: suara hening lewat <audio> memindahkan suara ke jalur media
+  media(){
+    try{if(navigator.audioSession){navigator.audioSession.type='playback';return}}catch(e){}
+    if(!this.ios)return;
+    if(!this.hush){const n=4000,u=new Uint8Array(44+n*2),d=new DataView(u.buffer),w=(o,t)=>[...t].forEach((c,i)=>u[o+i]=c.charCodeAt(0));
+      w(0,'RIFF');d.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,8000,true);d.setUint32(28,16000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,n*2,true);
+      const h=this.hush=document.createElement('audio');h.setAttribute('playsinline','');h.setAttribute('x-webkit-airplay','deny');h.loop=true;h.src=URL.createObjectURL(new Blob([u],{type:'audio/wav'}))}
+    if(this.hush.paused){const p=this.hush.play();p&&p.catch(()=>{})}
+  },
+  wake(){const a=this.ac;if(!a||a.state==='running')return;try{const p=a.resume();p&&p.catch(()=>{})}catch(e){}},
+  // menunggu sebentar sampai suara siap, supaya kalimat pertama tidak hilang
+  async ready(ms=900){this.wake();for(let t=0;t<ms&&this.ac.state!=='running';t+=50)await new Promise(r=>setTimeout(r,50))},
   unlock(){
+    this.media();
     if(!this.ac){
       const A=window.AudioContext||window.webkitAudioContext;if(!A)return;
       const a=this.ac=new A();
@@ -179,7 +193,8 @@ const Snd={
       this.ev=a.createGain();this.ev.gain.value=.9;this.ev.connect(a.destination);
       this.wave=new Uint8Array(256);this.next=a.currentTime+.2;this.step=0;
     }
-    if(this.ac.state!=='running')this.ac.resume().catch(()=>{});
+    if(this.ac.state!=='running'){this.wake();
+      const s=this.ac.createBufferSource();s.buffer=this.ac.createBuffer(1,1,22050);s.connect(this.ac.destination);s.start(0)}
   },
   async clip(k,l){
     const id=k+l;if(this.bufs[id])return this.bufs[id];
@@ -194,8 +209,11 @@ const Snd={
       let src=null,done=false,tm;const me={end:()=>fin(false)};
       const fin=ok=>{if(done)return;done=true;clearTimeout(tm);if(src){src.onended=null;try{src.stop()}catch(e){}}if(this.cur===me)this.cur=null;res(ok)};
       this.cur=me;
+      const go=()=>{if(done)return;
       if(buf&&this.ac.state==='running'){src=this.ac.createBufferSource();src.buffer=buf;src.connect(this.vo);src.onended=()=>fin(true);src.start();secs=buf.duration+.6}
       tm=setTimeout(()=>fin(true),secs*1000);
+      };
+      if(buf&&this.ac&&this.ac.state!=='running')this.ready().then(go);else go();
     });
   },
   tone(f,t=0,d=.3,type='sine',v=.5,f2,out){
@@ -226,7 +244,8 @@ const Snd={
     }
   }
 };
-document.addEventListener('visibilitychange',()=>{const a=Snd.ac;if(a)document.hidden?a.suspend():a.resume()});
+for(const t of['touchend','pointerup','click','keydown'])document.addEventListener(t,()=>Snd.unlock(),{capture:true,passive:true});
+document.addEventListener('visibilitychange',()=>{const a=Snd.ac;if(!a)return;if(document.hidden){try{const p=a.suspend();p&&p.catch(()=>{})}catch(e){}Snd.hush&&Snd.hush.pause()}else Snd.wake()});
 
 </script>
 <script>
